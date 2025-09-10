@@ -1,0 +1,6 @@
+[build]
+  # Tell Netlify that the root folder contains the live site
+  publish = "."
+
+[functions]
+  directory = "netlify/functions"

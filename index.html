@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tech Buddy - AI Documentation Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .chat-bubble-user { background-color: #3b82f6; /* blue-500 */ }
+        .chat-bubble-bot { background-color: #374151; /* gray-700 */ }
+        .chat-container::-webkit-scrollbar, .sidebar-scroll::-webkit-scrollbar { width: 8px; }
+        .chat-container::-webkit-scrollbar-track, .sidebar-scroll::-webkit-scrollbar-track { background: #1f2937; /* gray-800 */ }
+        .chat-container::-webkit-scrollbar-thumb, .sidebar-scroll::-webkit-scrollbar-thumb { background-color: #4b5563; /* gray-600 */; border-radius: 10px; border: 2px solid #1f2937; }
+        .prose pre { background-color: #111827; color: #d1d5db; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; }
+        .prose code { color: #e5e7eb; }
+        .prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 { color: #f9fafb; }
+        .prose p, .prose ul, .prose ol, .prose li { color: #d1d5db; }
+        #login-modal { background-color: rgba(0, 0, 0, 0.8); }
+        .chat-history-item { transition: background-color 0.2s; }
+        .chat-history-item.active { background-color: #4f46e5; /* indigo-600 */ }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 flex flex-col h-screen">
+
+    <div id="login-modal" class="fixed inset-0 z-50 flex items-center justify-center hidden">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-2xl w-full max-w-sm">
+            <h2 id="auth-title" class="text-2xl font-bold mb-4 text-white text-center">Login to Tech Buddy</h2>
+            <div id="error-message" class="bg-red-900 border border-red-600 text-red-200 px-4 py-2 rounded-md mb-4 text-sm hidden"></div>
+            <input id="email-input" type="email" placeholder="Enter your email" class="w-full bg-gray-700 text-white border border-gray-600 rounded-md px-4 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <input id="password-input" type="password" placeholder="Enter your password" class="w-full bg-gray-700 text-white border border-gray-600 rounded-md px-4 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button id="auth-button" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">Login</button>
+            <p class="text-center text-sm text-gray-400 mt-4">
+                <span id="auth-prompt">Don't have an account?</span>
+                <button id="auth-toggle" class="text-blue-400 hover:underline">Sign Up</button>
+            </p>
+        </div>
+    </div>
+
+    <div id="main-content" class="hidden flex-col h-screen">
+        <header class="bg-gray-800 border-b border-gray-700 p-4 shadow-md">
+            <h1 class="text-2xl font-bold text-center text-white">Tech Buddy AI</h1>
+            <p class="text-center text-gray-400">Your AI-powered assistant for technical documentation.</p>
+        </header>
+        <div class="flex flex-1 overflow-hidden">
+            <aside class="w-1/4 bg-gray-800 p-4 border-r border-gray-700 flex flex-col">
+                <h2 class="text-xl font-semibold mb-2 text-white">Controls</h2>
+                <div class="bg-gray-700 p-4 rounded-lg space-y-3">
+                    <label for="file-upload" class="w-full cursor-pointer bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md inline-block text-center transition duration-300">Upload Documents</label>
+                    <input id="file-upload" type="file" class="hidden" multiple accept=".txt,.pdf,.jpg,.jpeg,.png">
+                    <button id="new-chat-button" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">New Chat</button>
+                </div>
+
+                <h2 class="text-xl font-semibold mt-6 mb-2 text-white">Chat History</h2>
+                <div id="chat-history-list" class="bg-gray-700 p-2 rounded-lg flex-1 overflow-y-auto sidebar-scroll">
+                    <p id="history-placeholder" class="text-gray-400 p-2">No chat history yet.</p>
+                </div>
+
+                <h2 class="text-xl font-semibold mt-6 mb-2 text-white">Knowledge Base</h2>
+                <div id="document-list" class="bg-gray-700 p-4 rounded-lg h-32 overflow-y-auto sidebar-scroll">
+                    <p id="doc-placeholder" class="text-gray-400">No documents uploaded.</p>
+                </div>
+                
+                <div class="mt-4 text-center">
+                    <p class="text-sm text-gray-400">Logged in as: <span id="username-display" class="font-bold text-blue-400"></span></p>
+                    <button id="logout-button" class="mt-2 text-sm text-red-400 hover:text-red-500">Log Out</button>
+                </div>
+            </aside>
+            <main class="flex-1 flex flex-col bg-gray-900">
+                <div id="chat-container" class="flex-1 p-6 overflow-y-auto chat-container"></div>
+                <div id="typing-indicator" class="px-6 pb-2 hidden"><div class="chat-bubble-bot p-4 rounded-lg max-w-xs self-start text-white inline-flex items-center"><svg class="animate-spin h-5 w-5 mr-3 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span>Tech Buddy is thinking...</span></div></div>
+                <div class="border-t border-gray-700 p-4 bg-gray-800">
+                    <div class="flex items-center space-x-2">
+                        <input id="chat-input" type="text" placeholder="Ask me any technical question..." class="flex-1 bg-gray-700 text-white border border-gray-600 rounded-full px-6 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button id="voice-button" class="bg-gray-600 hover:bg-gray-500 text-white p-3 rounded-full transition duration-300 hidden"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg></button>
+                        <button id="send-button" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-5 rounded-full transition duration-300">Send</button>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+    
+    <script type="module">
+        // --- Single, Combined Application Script ---
+        
+        // 1. Firebase Imports and Initialization
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCGrXq0uUAFtWeGxDE407-18hiQhGIzSrs",
+            authDomain: "tech-buddy-737b1.firebaseapp.com",
+            projectId: "tech-buddy-737b1",
+            storageBucket: "tech-buddy-737b1.appspot.com",
+            messagingSenderId: "994394827775",
+            appId: "1:994394827775:web:d6ce694bcf81a4629795ca",
+            measurementId: "G-DQXV4RC6TG"
+        };
+        
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+
+        // 2. PDF.js Configuration
+        if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        }
+
+        // 3. DOM Elements
+        const dom = {
+            loginModal: document.getElementById('login-modal'),
+            mainContent: document.getElementById('main-content'),
+            emailInput: document.getElementById('email-input'),
+            passwordInput: document.getElementById('password-input'),
+            authButton: document.getElementById('auth-button'),
+            authToggle: document.getElementById('auth-toggle'),
+            authTitle: document.getElementById('auth-title'),
+            authPrompt: document.getElementById('auth-prompt'),
+            errorMessage: document.getElementById('error-message'),
+            logoutButton: document.getElementById('logout-button'),
+            usernameDisplay: document.getElementById('username-display'),
+            fileUpload: document.getElementById('file-upload'),
+            documentList: document.getElementById('document-list'),
+            chatContainer: document.getElementById('chat-container'),
+            chatInput: document.getElementById('chat-input'),
+            sendButton: document.getElementById('send-button'),
+            typingIndicator: document.getElementById('typing-indicator'),
+            newChatButton: document.getElementById('new-chat-button'),
+            chatHistoryList: document.getElementById('chat-history-list'),
+            historyPlaceholder: document.getElementById('history-placeholder'),
+            voiceButton: document.getElementById('voice-button'),
+        };
+        
+        // 4. Application State
+        const documentStore = new Map();
+        let currentUser = null;
+        let chatHistoryStore = { chats: {}, activeChatId: null };
+        let speechRecognition;
+        let isListening = false;
+        let isLoginMode = true;
+
+        // 5. All Application Functions
+        // --- Authentication ---
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                currentUser = user;
+                dom.loginModal.classList.add('hidden');
+                dom.mainContent.style.display = 'flex';
+                dom.usernameDisplay.textContent = currentUser.email;
+                loadChats();
+                initializeSpeechRecognition();
+            } else {
+                currentUser = null;
+                dom.loginModal.classList.remove('hidden');
+                dom.mainContent.style.display = 'none';
+            }
+        });
+
+        function toggleAuthMode() {
+            isLoginMode = !isLoginMode;
+            dom.authTitle.textContent = isLoginMode ? "Login to Tech Buddy" : "Sign Up for Tech Buddy";
+            dom.authButton.textContent = isLoginMode ? "Login" : "Sign Up";
+            dom.authPrompt.textContent = isLoginMode ? "Don't have an account?" : "Already have an account?";
+            dom.authToggle.textContent = isLoginMode ? "Sign Up" : "Login";
+            dom.errorMessage.classList.add('hidden');
+        }
+
+        async function handleAuthAction() {
+            const email = dom.emailInput.value;
+            const password = dom.passwordInput.value;
+            dom.errorMessage.classList.add('hidden');
+            try {
+                if (isLoginMode) {
+                    await signInWithEmailAndPassword(auth, email, password);
+                } else {
+                    await createUserWithEmailAndPassword(auth, email, password);
+                }
+            } catch (error) {
+                dom.errorMessage.textContent = error.message;
+                dom.errorMessage.classList.remove('hidden');
+            }
+        }
+
+        async function handleLogout() {
+            await signOut(auth);
+            documentStore.clear();
+            chatHistoryStore = { chats: {}, activeChatId: null };
+            window.location.reload();
+        }
+
+        // --- Chat History Management ---
+        function loadChats() {
+            if (!currentUser) return;
+            const storedChats = JSON.parse(localStorage.getItem(`tech_buddy_chats_${currentUser.uid}`) || '{}');
+            chatHistoryStore = { chats: storedChats.chats || {}, activeChatId: storedChats.activeChatId || null };
+            if (Object.keys(chatHistoryStore.chats).length === 0) {
+                startNewChat();
+            } else { 
+                renderChatHistoryList(); 
+                loadSpecificChat(chatHistoryStore.activeChatId || Object.keys(chatHistoryStore.chats)[0]); 
+            }
+        }
+
+        function saveChats() {
+            if (!currentUser || !chatHistoryStore.activeChatId) return;
+            const activeChat = chatHistoryStore.chats[chatHistoryStore.activeChatId];
+            if (activeChat) {
+                activeChat.messages = Array.from(dom.chatContainer.children).map(msgDiv => {
+                    const bubble = msgDiv.children[0];
+                    const sender = bubble.classList.contains('chat-bubble-user') ? 'user' : 'bot';
+                    return { sender, content: sender === 'bot' ? bubble.innerHTML : bubble.textContent };
+                });
+            }
+            localStorage.setItem(`tech_buddy_chats_${currentUser.uid}`, JSON.stringify(chatHistoryStore));
+        }
+        
+        function renderChatHistoryList() {
+            dom.chatHistoryList.innerHTML = '';
+            const sortedChats = Object.values(chatHistoryStore.chats).sort((a, b) => new Date(b.id.split('-')[1]) - new Date(a.id.split('-')[1]));
+            if (sortedChats.length === 0) {
+                dom.historyPlaceholder.classList.remove('hidden');
+            } else {
+                dom.historyPlaceholder.classList.add('hidden');
+                sortedChats.forEach(chat => {
+                    const item = document.createElement('div');
+                    item.className = `p-2 rounded-md cursor-pointer text-sm truncate chat-history-item ${chat.id === chatHistoryStore.activeChatId ? 'active' : ''}`;
+                    item.textContent = chat.title;
+                    item.dataset.chatId = chat.id;
+                    item.onclick = () => switchChat(chat.id);
+                    dom.chatHistoryList.appendChild(item);
+                });
+            }
+        }
+
+        function startNewChat() {
+            const newChatId = `chat-${Date.now()}`;
+            chatHistoryStore.chats[newChatId] = {
+                id: newChatId,
+                title: "New Chat",
+                messages: [{ sender: 'bot', content: "Hello! I'm Tech Buddy. Ask me anything or upload documents for specific questions." }]
+            };
+            chatHistoryStore.activeChatId = newChatId;
+            loadSpecificChat(newChatId);
+            renderChatHistoryList();
+            saveChats();
+        }
+
+        function switchChat(chatId) {
+            chatHistoryStore.activeChatId = chatId;
+            loadSpecificChat(chatId);
+            renderChatHistoryList();
+        }
+
+        function loadSpecificChat(chatId) {
+            if (!chatId || !chatHistoryStore.chats[chatId]) return;
+            dom.chatContainer.innerHTML = '';
+            const chat = chatHistoryStore.chats[chatId];
+            chat.messages.forEach(msg => addMessageToChat(msg.sender, msg.content, msg.sender === 'bot'));
+        }
+
+        function addMessageToChat(sender, message, parseMarkdown = true) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `mb-4 flex ${sender === 'user' ? 'justify-end' : 'justify-start'}`;
+            const bubbleDiv = document.createElement('div');
+            bubbleDiv.className = `p-4 rounded-lg max-w-2xl ${sender === 'user' ? 'chat-bubble-user' : 'chat-bubble-bot'}`;
+            
+            if (sender === 'bot' && parseMarkdown) {
+                bubbleDiv.innerHTML = marked.parse(message);
+                bubbleDiv.classList.add('prose', 'prose-invert');
+            } else if (sender === 'bot' && !parseMarkdown) {
+                bubbleDiv.innerHTML = message;
+            }
+            else {
+                bubbleDiv.textContent = message;
+            }
+
+            messageDiv.appendChild(bubbleDiv);
+            dom.chatContainer.appendChild(messageDiv);
+            dom.chatContainer.scrollTop = dom.chatContainer.scrollHeight;
+        }
+        
+        // --- Document and Image Handling ---
+        function _imageToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result.split(',')[1]);
+                reader.onerror = error => reject(error);
+            });
+        }
+
+        async function handleFileUpload(event) {
+            const files = event.target.files;
+            if (!files.length) return;
+            addMessageToChat('bot', `Processing ${files.length} file(s)...`);
+            for (const file of files) {
+                try {
+                    if (file.type.startsWith('image/')) {
+                        const base64Data = await _imageToBase64(file);
+                        documentStore.set(file.name, {
+                            type: 'image',
+                            name: file.name,
+                            mimeType: file.type,
+                            content: base64Data
+                        });
+                    } else if (file.type === 'application/pdf') {
+                        const text = await _parsePdf(file);
+                        documentStore.set(file.name, { type: 'text', name: file.name, content: text.split('\n\n') });
+                    } else {
+                        const text = await file.text();
+                        documentStore.set(file.name, { type: 'text', name: file.name, content: text.split('\n\n') });
+                    }
+                } catch (error) {
+                    console.error('Error processing file:', file.name, error);
+                    addMessageToChat('bot', `Sorry, I had trouble reading "${file.name}".`);
+                }
+            }
+            updateDocumentList();
+            addMessageToChat('bot', 'All files have been processed. You can now ask questions about them.');
+            event.target.value = '';
+        }
+        
+        function updateDocumentList() {
+            const docList = dom.documentList;
+            docList.innerHTML = '';
+            if (documentStore.size === 0) {
+                docList.innerHTML = '<p id="doc-placeholder" class="text-gray-400">No documents uploaded.</p>';
+                return;
+            }
+            documentStore.forEach((doc, name) => {
+                const docItem = document.createElement('div');
+                docItem.className = 'text-sm text-gray-300 truncate flex items-center';
+                const icon = doc.type === 'image' ? 
+                    `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-file-earmark-image mr-2 shrink-0" viewBox="0 0 16 16"><path d="M6.502 7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3"/><path d="M14 14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5L14 4.5zM4 1a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4.5h-2A1.5 1.5 0 0 1 9.5 3V1H4z"/><path d="M10.5 8.5a.5.5 0 0 0-1 0v1a.5.5 0 0 0 1 0v-1M8 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5"/><path d="M10.854 8.146a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708 0l-1.5-1.5a.5.5 0 0 1 .708-.708L7.5 10.793l2.646-2.647a.5.5 0 0 1 .708 0z"/></svg>` : 
+                    `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-file-earmark-text mr-2 shrink-0" viewBox="0 0 16 16"><path d="M5.5 7a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5zM5 9.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5zm0 2a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5z"/><path d="M9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4.5L9.5 0zm0 1v2A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h5.5z"/></svg>`;
+                docItem.innerHTML = icon + name;
+                docList.appendChild(docItem);
+            });
+        }
+        
+        // --- Voice Recognition ---
+        function initializeSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) { return; }
+            dom.voiceButton.classList.remove('hidden');
+            speechRecognition = new SpeechRecognition();
+            speechRecognition.continuous = false;
+            speechRecognition.lang = 'en-US';
+            speechRecognition.interimResults = false;
+            speechRecognition.maxAlternatives = 1;
+            speechRecognition.onresult = (event) => {
+                dom.chatInput.value = event.results[0][0].transcript;
+                handleSendMessage();
+            };
+            speechRecognition.onspeechend = () => {
+                isListening = false;
+                dom.voiceButton.classList.remove('bg-red-500', 'hover:bg-red-600');
+            };
+            speechRecognition.onerror = (event) => {
+                console.error("Speech recognition error", event.error);
+                isListening = false;
+                dom.voiceButton.classList.remove('bg-red-500', 'hover:bg-red-600');
+            };
+        }
+
+        function toggleVoiceRecognition() {
+            if (!speechRecognition) return;
+            if (isListening) {
+                speechRecognition.stop();
+            } else {
+                speechRecognition.start();
+                isListening = true;
+                dom.voiceButton.classList.add('bg-red-500', 'hover:bg-red-600');
+            }
+        }
+
+        // --- Core Chat Logic ---
+        async function handleSendMessage() {
+            const query = dom.chatInput.value.trim();
+            if (!query) return;
+            addMessageToChat('user', query);
+            dom.chatInput.value = '';
+            dom.typingIndicator.classList.remove('hidden');
+            dom.sendButton.disabled = true;
+
+            const activeChat = chatHistoryStore.chats[chatHistoryStore.activeChatId];
+            if (activeChat && activeChat.title === "New Chat") {
+                activeChat.title = query.substring(0, 30) + (query.length > 30 ? '...' : '');
+                renderChatHistoryList();
+            }
+
+            let systemPrompt, userPrompt;
+            let imagePayload = null;
+            
+            const latestImage = Array.from(documentStore.values()).reverse().find(doc => doc.type === 'image');
+
+            if (latestImage) {
+                systemPrompt = "You are an expert AI assistant. The user has provided an image. Your task is to analyze the image and answer the user's question about it. Be descriptive and helpful.";
+                userPrompt = query;
+                imagePayload = latestImage;
+                documentStore.delete(latestImage.name);
+                updateDocumentList();
+            } else if (documentStore.size > 0) {
+                const contextChunks = retrieveRelevantChunks(query);
+                if (contextChunks.length > 0) {
+                    systemPrompt = "You are 'Tech Buddy', an expert AI. Answer the user's question based ONLY on the provided context from the documents. If the context is insufficient, state that and do not use outside knowledge. Format responses using Markdown.";
+                    userPrompt = `Context:\n---\n${contextChunks.join('\n\n---\n')}\n---\nQuestion: ${query}`;
+                } else {
+                    systemPrompt = "You are 'Tech Buddy', an expert AI assistant. The user's documents didn't contain relevant information. Please answer the question using your general knowledge. Format responses using Markdown.";
+                    userPrompt = query;
+                }
+            } else {
+                systemPrompt = "You are 'Tech Buddy', an expert AI assistant for general technical questions. Be concise and helpful. Format responses using Markdown.";
+                userPrompt = query;
+            }
+            
+            try {
+                // The API call function is now updated
+                const responseText = await callGeminiApi(systemPrompt, userPrompt, imagePayload);
+                addMessageToChat('bot', responseText);
+            } catch (error) {
+                console.error("API Call Error:", error);
+                addMessageToChat('bot', `Sorry, an error occurred with the AI service: ${error.message}`);
+            } finally {
+                dom.typingIndicator.classList.add('hidden');
+                dom.sendButton.disabled = false;
+                saveChats();
+            }
+        }
+        
+        // =========================================================
+        // === MODIFIED FUNCTION: Now calls your Netlify backend ===
+        // =========================================================
+        async function callGeminiApi(systemInstruction, userPrompt, image = null) {
+            // The URL now points to your Netlify serverless function
+            const apiUrl = `/.netlify/functions/call-gemini`;
+            
+            const payload = {
+                systemInstruction,
+                userPrompt,
+                image
+            };
+            
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const errorResult = await response.json();
+                    throw new Error(errorResult.error || `HTTP error! status: ${response.status}`);
+                }
+
+                const result = await response.json();
+                return result.text; // The backend now sends a simple object like { text: "..." }
+
+            } catch (error) {
+                console.error("Error calling backend function:", error);
+                // Rethrow the error to be caught by the handleSendMessage function
+                throw error;
+            }
+        }
+        
+        async function _parsePdf(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await window.pdfjsLib.getDocument(arrayBuffer).promise;
+            let allText = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                allText += textContent.items.map(item => item.str).join(' ') + '\n\n';
+            }
+            return allText;
+        }
+
+        function retrieveRelevantChunks(query) {
+            const queryWords = new Set(query.toLowerCase().split(/\s+/));
+            const relevantChunks = new Set();
+            documentStore.forEach(doc => {
+                if (doc.type === 'text') {
+                    doc.content.forEach(chunk => {
+                        for (const word of queryWords) {
+                            if (chunk.toLowerCase().includes(word)) {
+                                relevantChunks.add(chunk);
+                                break;
+                            }
+                        }
+                    });
+                }
+            });
+            return Array.from(relevantChunks).slice(0, 5);
+        }
+        
+        // --- Event Listeners ---
+        dom.authToggle.addEventListener('click', toggleAuthMode);
+        dom.authButton.addEventListener('click', handleAuthAction);
+        dom.logoutButton.addEventListener('click', handleLogout);
+        dom.newChatButton.addEventListener('click', startNewChat);
+        dom.sendButton.addEventListener('click', handleSendMessage);
+        dom.chatInput.addEventListener('keypress', (e) => { if (e.key === 'Enter' && !dom.sendButton.disabled) handleSendMessage(); });
+        dom.fileUpload.addEventListener('change', handleFileUpload);
+        dom.voiceButton.addEventListener('click', toggleVoiceRecognition);
+
+    </script>
+</body>
+</html>
