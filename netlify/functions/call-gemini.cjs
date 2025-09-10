@@ -1,6 +1,5 @@
-// File Path: netlify/functions/call-gemini.cjs
-
-const fetch = (...args) => import('node-fetch').then(({default: fetch}) => fetch(...args));
+// CORRECT for a .cjs file
+const fetch = require('node-fetch');
 
 // Your Gemini API Key should be stored in Netlify's environment variables, NOT here.
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
